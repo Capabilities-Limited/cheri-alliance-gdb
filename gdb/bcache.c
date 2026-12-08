@@ -23,6 +23,22 @@
 #include "gdbsupport/gdb_obstack.h"
 #include "bcache.h"
 
+#ifdef __CHERI_PURE_CAPABILITY__
+#include "cheriintrin.h"
+/*
+ * NB: Unlike CheriBSD's headers, cheriintrin.h currently has no good feature
+ * detection macros for these naming differences.
+ */
+#if defined(__riscv_y) || defined(__riscv_zcheripurecap)
+#define GDB_CHERI_PERMS_RO_CLEAR CHERI_PERM_WRITE
+#else
+#define GDB_CHERI_PERMS_RO_CLEAR (CHERI_PERM_STORE | CHERI_PERM_STORE_CAP)
+#endif
+#else
+#define cheri_bounds_set(p, l) (p)
+#define cheri_perms_clear(p, m) (p)
+#endif
+
 #include <algorithm>
 
 namespace gdb {
@@ -49,6 +65,7 @@ struct bstring
   {
     char data[1];
     double dummy;
+    void *pointer;
   }
   d;
 };
@@ -181,7 +198,8 @@ bcache::insert (const void *addr, int length, bool *added)
 	{
 	  if (s->length == length
 	      && this->compare (&s->d.data, addr, length))
-	    return &s->d.data;
+	    return cheri_perms_clear (cheri_bounds_set (&s->d.data, length),
+				      GDB_CHERI_PERMS_RO_CLEAR);
 	  else
 	    m_half_hash_miss_count++;
 	}
@@ -206,7 +224,8 @@ bcache::insert (const void *addr, int length, bool *added)
     if (added != nullptr)
       *added = true;
 
-    return &newobj->d.data;
+    return cheri_perms_clear (cheri_bounds_set (&newobj->d.data, length),
+			      GDB_CHERI_PERMS_RO_CLEAR);
   }
 }
 
